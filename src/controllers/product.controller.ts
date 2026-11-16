@@ -8,7 +8,7 @@ import pool from '../config/db';
 // ── GET /api/products  (public — no auth needed) ────────────────────────────
 export async function getProducts(req: Request, res: Response): Promise<void> {
   try {
-    const { category, q, limit = '50', offset = '0' } = req.query as Record<string, string>;
+    const { category, q, seller_id, limit = '50', offset = '0' } = req.query as Record<string, string>;
 
     let whereClause = `WHERE p.is_active = TRUE AND (p.stock - p.reserved_stock) > 0`;
     const params: (string | number)[] = [];
@@ -17,6 +17,10 @@ export async function getProducts(req: Request, res: Response): Promise<void> {
     if (category) {
       whereClause += ` AND p.category = $${paramIndex++}`;
       params.push(category);
+    }
+    if (seller_id) {
+      whereClause += ` AND p.seller_id = $${paramIndex++}`;
+      params.push(seller_id);
     }
     if (q) {
       whereClause += ` AND (p.title ILIKE $${paramIndex} OR p.description ILIKE $${paramIndex})`;

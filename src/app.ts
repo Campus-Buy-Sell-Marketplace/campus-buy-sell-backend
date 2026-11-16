@@ -6,6 +6,7 @@ import passport from 'passport';
 // Import this to register the Google OAuth strategy (runs once on startup)
 import './config/passport';
 
+import path from 'path';
 import authRoutes from './routes/auth.routes';
 import sellerRoutes from './routes/seller.routes';
 import adminRoutes from './routes/admin.routes';
@@ -15,6 +16,7 @@ import orderRoutes from './routes/order.routes';
 import userRoutes from './routes/user.routes';
 import chatRoutes from './routes/chat.routes';
 import paymentRoutes from './routes/payment.routes';
+import uploadRoutes from './routes/upload.routes';
 
 const app = express();
 
@@ -64,6 +66,10 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/chat', chatRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/upload', uploadRoutes);
+
+// Serve uploaded images statically
+app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
 // Health check — useful for verifying the server is running
 app.get('/api/health', (_req, res) => {
