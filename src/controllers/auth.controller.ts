@@ -43,6 +43,14 @@ function toPublicUser(user: User): PublicUser {
   };
 }
 
+// ─── Domain restriction ───────────────────────────────────────────────────────
+
+const ALLOWED_DOMAIN = 'medhaviskillsuniversity.edu.in';
+
+function isAllowedEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith(`@${ALLOWED_DOMAIN}`);
+}
+
 // ─── Controllers ─────────────────────────────────────────────────────────────
 
 /**
@@ -63,6 +71,14 @@ export async function registerWithEmail(req: Request, res: Response): Promise<vo
   }
 
   const { name, email, password } = req.body as { name: string; email: string; password: string };
+
+  // Restrict registration to college domain only
+  if (!isAllowedEmail(email)) {
+    res.status(403).json({
+      message: `Only Medhavi Skills University email addresses (@${ALLOWED_DOMAIN}) are allowed to register.`,
+    });
+    return;
+  }
 
   try {
     // Check for duplicate email
@@ -109,6 +125,14 @@ export async function loginWithEmail(req: Request, res: Response): Promise<void>
   }
 
   const { email, password } = req.body as { email: string; password: string };
+
+  // Restrict login to college domain only
+  if (!isAllowedEmail(email)) {
+    res.status(403).json({
+      message: `Only Medhavi Skills University email addresses (@${ALLOWED_DOMAIN}) are allowed to log in.`,
+    });
+    return;
+  }
 
   try {
     const user = await findByEmail(email);
@@ -164,6 +188,14 @@ export async function loginWithGoogleToken(req: Request, res: Response): Promise
 
     if (!email) {
       res.status(400).json({ message: 'Google account does not have a verified email.' });
+      return;
+    }
+
+    // Restrict Google sign-in to college domain only
+    if (!isAllowedEmail(email)) {
+      res.status(403).json({
+        message: `Only Medhavi Skills University Google accounts (@${ALLOWED_DOMAIN}) are allowed to sign in.`,
+      });
       return;
     }
 
