@@ -1,6 +1,7 @@
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import { findByGoogleId, findByEmail, createUser } from '../models/user.model';
+import { isCollegeEmail } from '../utils/authDomain';
 
 // Configure Passport with the Google OAuth 2.0 strategy.
 // This runs once when the server starts (imported in app.ts).
@@ -30,12 +31,15 @@ passport.use(
         user = await findByEmail(email);
 
         if (user) {
-          // An email/password account already exists with this email.
-          // For now, return the existing user (they can link accounts later).
+          // Existing user (including grandfathered trial accounts) — allow login
           return done(null, user);
         }
 
-        // Step 3: Brand new user — create an account
+        // Step 3: Brand new user — only allow college domain emails
+        if (!isCollegeEmail(email)) {
+          return done(null, false);
+        }
+
         const newUser = await createUser({
           name: profile.displayName || 'Campus User',
           email,

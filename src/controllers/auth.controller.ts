@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { findByEmail, findById, findByGoogleId, createUser } from '../models/user.model';
 import { JwtPayload, PublicUser, User } from '../types';
+import { ALLOWED_COLLEGE_DOMAIN, isCollegeEmail } from '../utils/authDomain';
 
 // ─── Helper ─────────────────────────────────────────────────────────────────
 
@@ -43,14 +44,6 @@ function toPublicUser(user: User): PublicUser {
   };
 }
 
-// ─── Domain restriction ───────────────────────────────────────────────────────
-
-const ALLOWED_DOMAIN = 'medhaviskillsuniversity.edu.in';
-
-function isAllowedEmail(email: string): boolean {
-  return email.trim().toLowerCase().endsWith(`@${ALLOWED_DOMAIN}`);
-}
-
 // ─── Controllers ─────────────────────────────────────────────────────────────
 
 /**
@@ -72,10 +65,10 @@ export async function registerWithEmail(req: Request, res: Response): Promise<vo
 
   const { name, email, password } = req.body as { name: string; email: string; password: string };
 
-  // Restrict registration to college domain only
-  if (!isAllowedEmail(email)) {
+  // Restrict new registrations to college domain only
+  if (!isCollegeEmail(email)) {
     res.status(403).json({
-      message: `Only Medhavi Skills University email addresses (@${ALLOWED_DOMAIN}) are allowed to register.`,
+      message: `Only Medhavi Skills University email addresses (@${ALLOWED_COLLEGE_DOMAIN}) are allowed to register.`,
     });
     return;
   }
@@ -126,16 +119,16 @@ export async function loginWithEmail(req: Request, res: Response): Promise<void>
 
   const { email, password } = req.body as { email: string; password: string };
 
-  // Restrict login to college domain only
-  if (!isAllowedEmail(email)) {
-    res.status(403).json({
-      message: `Only Medhavi Skills University email addresses (@${ALLOWED_DOMAIN}) are allowed to log in.`,
-    });
-    return;
-  }
-
   try {
     const user = await findByEmail(email);
+
+    // Allow existing trial/grandfathered accounts; reject new/unknown non-college emails
+    if (!isCollegeEmail(email) && !user) {
+      res.status(403).json({
+        message: `Only Medhavi Skills University email addresses (@${ALLOWED_COLLEGE_DOMAIN}) are allowed to log in.`,
+      });
+      return;
+    }
 
     if (!user || !user.password) {
       res.status(401).json({ message: 'Invalid email or password.' });
@@ -191,19 +184,19 @@ export async function loginWithGoogleToken(req: Request, res: Response): Promise
       return;
     }
 
-    // Restrict Google sign-in to college domain only
-    if (!isAllowedEmail(email)) {
-      res.status(403).json({
-        message: `Only Medhavi Skills University Google accounts (@${ALLOWED_DOMAIN}) are allowed to sign in.`,
-      });
-      return;
-    }
-
-    // Check if user already exists by googleId or email
+    // Check if user already exists by googleId or email (preserves existing trial accounts)
     let user = await findByGoogleId(googleId);
 
     if (!user) {
       user = await findByEmail(email);
+    }
+
+    // Block new non-college Google sign-ins
+    if (!user && !isCollegeEmail(email)) {
+      res.status(403).json({
+        message: `Only Medhavi Skills University Google accounts (@${ALLOWED_COLLEGE_DOMAIN}) are allowed to sign in.`,
+      });
+      return;
     }
 
     if (!user) {
