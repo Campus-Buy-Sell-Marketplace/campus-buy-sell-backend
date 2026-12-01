@@ -7,8 +7,8 @@ import { User, CreateUserData } from '../types';
  */
 export async function findByEmail(email: string): Promise<User | null> {
   const result = await pool.query<User>(
-    'SELECT * FROM users WHERE email = $1',
-    [email]
+    'SELECT * FROM users WHERE LOWER(email) = LOWER($1)',
+    [email.trim()]
   );
   return result.rows[0] ?? null;
 }
