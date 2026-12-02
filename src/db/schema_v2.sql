@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS products (
   price         NUMERIC(10,2) NOT NULL CHECK (price >= 0),
   category      VARCHAR(100),
   condition     VARCHAR(50)   DEFAULT 'GOOD',
-  image_url     VARCHAR(500),
+  image_url     TEXT,
   stock         INTEGER       NOT NULL DEFAULT 1 CHECK (stock >= 0),
   is_active     BOOLEAN       NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
@@ -25,6 +25,7 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS category VARCHAR(100);
 ALTER TABLE products ADD COLUMN IF NOT EXISTS condition VARCHAR(50) DEFAULT 'GOOD';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS stock INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE products ALTER COLUMN image_url TYPE TEXT;
 
 -- Backfill default values for existing rows
 UPDATE products SET category = 'General' WHERE category IS NULL;
