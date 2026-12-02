@@ -49,7 +49,7 @@ const upload = multer({
 });
 
 function handleSingleUpload(req: Request, res: Response, next: NextFunction): void {
-  upload.single('image')(req, res, (err: any) => {
+  (upload.single('image') as any)(req, res, (err: any) => {
     if (err) {
       const msg =
         err.code === 'LIMIT_FILE_SIZE'
@@ -118,7 +118,10 @@ router.post(
  * GET /uploads/:filename fallback when file is not on local disk
  */
 export async function serveUploadedImage(req: Request, res: Response): Promise<void> {
-  const filename = path.basename(req.params.filename || '');
+  const rawFilename = Array.isArray(req.params.filename)
+    ? req.params.filename[0]
+    : req.params.filename;
+  const filename = path.basename(rawFilename || '');
   if (!filename) {
     res.status(404).send('Not found');
     return;
@@ -126,7 +129,7 @@ export async function serveUploadedImage(req: Request, res: Response): Promise<v
 
   try {
     await ensureUploadsTable();
-    const result = await pool.query<{ mime_type: string; data: Buffer }>(
+    const result = await pool.query(
       'SELECT mime_type, data FROM uploaded_images WHERE filename = $1',
       [filename]
     );
@@ -136,7 +139,7 @@ export async function serveUploadedImage(req: Request, res: Response): Promise<v
       return;
     }
 
-    const { mime_type, data } = result.rows[0];
+    const { mime_type, data } = result.rows[0] as { mime_type: string; data: Buffer };
 
     try {
       fs.mkdirSync(uploadsDir, { recursive: true });
