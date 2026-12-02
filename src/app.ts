@@ -16,9 +16,10 @@ import orderRoutes from './routes/order.routes';
 import userRoutes from './routes/user.routes';
 import chatRoutes from './routes/chat.routes';
 import paymentRoutes from './routes/payment.routes';
-import uploadRoutes from './routes/upload.routes';
+import uploadRoutes, { serveUploadedImage } from './routes/upload.routes';
 
 const app = express();
+app.set('trust proxy', 1);
 
 // ─── Middleware ───────────────────────────────────────────────────────────────
 
@@ -68,8 +69,9 @@ app.use('/api/chat', chatRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/upload', uploadRoutes);
 
-// Serve uploaded images statically
+// Serve uploaded images statically, with PostgreSQL fallback across Render restarts
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
+app.get('/uploads/:filename', serveUploadedImage);
 
 // Health check — useful for verifying the server is running
 app.get('/api/health', (_req, res) => {

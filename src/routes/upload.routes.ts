@@ -1,29 +1,46 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import path from 'path';
+import fs from 'fs';
+import pool from '../config/db';
 import { authenticate } from '../middleware/auth.middleware';
 
 const router = Router();
+const uploadsDir = path.join(__dirname, '../../uploads');
 
-// Configure disk storage for uploaded product/avatar images
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    cb(null, path.join(__dirname, '../../uploads'));
-  },
-  filename: (_req, file, cb) => {
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    const ext = path.extname(file.originalname).toLowerCase();
-    cb(null, `${uniqueSuffix}${ext}`);
-  },
-});
+const MIME_EXT_MAP: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
 
-// File filter: accept only jpeg, png, webp
+let tableInitPromise: Promise<void> | null = null;
+
+function ensureUploadsTable(): Promise<void> {
+  if (!tableInitPromise) {
+    tableInitPromise = pool
+      .query(
+        `CREATE TABLE IF NOT EXISTS uploaded_images (
+           filename   TEXT PRIMARY KEY,
+           mime_type  TEXT NOT NULL,
+           data       BYTEA NOT NULL,
+           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+         )`
+      )
+      .then(() => undefined)
+      .catch((err) => {
+        tableInitPromise = null;
+        throw err;
+      });
+  }
+  return tableInitPromise;
+}
+
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB max
   fileFilter: (_req, file, cb) => {
-    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (allowedMimes.includes(file.mimetype)) {
+    if (MIME_EXT_MAP[file.mimetype]) {
       cb(null, true);
     } else {
       cb(new Error('Invalid file type. Only JPEG, PNG, and WebP are allowed.'));
@@ -31,33 +48,110 @@ const upload = multer({
   },
 });
 
+function handleSingleUpload(req: Request, res: Response, next: NextFunction): void {
+  upload.single('image')(req, res, (err: any) => {
+    if (err) {
+      const msg =
+        err.code === 'LIMIT_FILE_SIZE'
+          ? 'Image size exceeds the 5 MB limit.'
+          : err.message || 'Invalid image upload.';
+      res.status(400).json({ message: msg });
+      return;
+    }
+    next();
+  });
+}
+
 /**
  * POST /api/upload
- * Requires JWT authentication
- * Accepts single file with field name 'image'
- * Returns { url: string }
+ * Requires JWT authentication.
+ * Stores image in PostgreSQL (persistent across Render restarts) + local uploads dir.
  */
 router.post(
   '/',
   authenticate,
-  upload.single('image'),
-  (req: Request, res: Response): void => {
+  handleSingleUpload,
+  async (req: Request, res: Response): Promise<void> => {
     if (!req.file) {
       res.status(400).json({ message: 'No image file uploaded.' });
       return;
     }
 
-    // Determine host dynamically from request headers or environment
-    const protocol = req.protocol;
-    const host = req.get('host') || 'localhost:5000';
-    const imageUrl = `${protocol}://${host}/uploads/${req.file.filename}`;
+    try {
+      const ext = path.extname(req.file.originalname).toLowerCase() || MIME_EXT_MAP[req.file.mimetype] || '.jpg';
+      const filename = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
 
-    res.status(201).json({
-      url: imageUrl,
-      filename: req.file.filename,
-      size: req.file.size,
-    });
+      await ensureUploadsTable();
+      await pool.query(
+        `INSERT INTO uploaded_images (filename, mime_type, data)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (filename) DO NOTHING`,
+        [filename, req.file.mimetype, req.file.buffer]
+      );
+
+      // Best-effort write to disk so express.static serves warm files directly
+      try {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+        fs.writeFileSync(path.join(uploadsDir, filename), req.file.buffer);
+      } catch {
+        // Disk write is optional since image is safely persisted in PostgreSQL
+      }
+
+      const forwardedProto = req.get('x-forwarded-proto')?.split(',')[0]?.trim();
+      const protocol = forwardedProto || req.protocol;
+      const host = req.get('host') || 'localhost:5000';
+      const imageUrl = `${protocol}://${host}/uploads/${filename}`;
+
+      res.status(201).json({
+        url: imageUrl,
+        filename,
+        size: req.file.size,
+      });
+    } catch (err) {
+      console.error('[upload] error:', err);
+      res.status(500).json({ message: 'Failed to save uploaded image.' });
+    }
   }
 );
+
+/**
+ * GET /uploads/:filename fallback when file is not on local disk
+ */
+export async function serveUploadedImage(req: Request, res: Response): Promise<void> {
+  const filename = path.basename(req.params.filename || '');
+  if (!filename) {
+    res.status(404).send('Not found');
+    return;
+  }
+
+  try {
+    await ensureUploadsTable();
+    const result = await pool.query<{ mime_type: string; data: Buffer }>(
+      'SELECT mime_type, data FROM uploaded_images WHERE filename = $1',
+      [filename]
+    );
+
+    if (result.rows.length === 0) {
+      res.status(404).send('Image not found');
+      return;
+    }
+
+    const { mime_type, data } = result.rows[0];
+
+    try {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+      fs.writeFileSync(path.join(uploadsDir, filename), data);
+    } catch {
+      // Ignore disk cache errors
+    }
+
+    res.setHeader('Content-Type', mime_type);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(data);
+  } catch (err) {
+    console.error('[serveUploadedImage] error:', err);
+    res.status(500).send('Failed to load image');
+  }
+}
 
 export default router;
