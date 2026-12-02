@@ -8,9 +8,9 @@ import { isCollegeEmail } from '../utils/authDomain';
 passport.use(
   new GoogleStrategy(
     {
-      clientID: process.env.GOOGLE_CLIENT_ID as string,
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
-      callbackURL: process.env.GOOGLE_CALLBACK_URL as string,
+      clientID: (process.env.GOOGLE_CLIENT_ID || '').trim(),
+      clientSecret: (process.env.GOOGLE_CLIENT_SECRET || '').trim(),
+      callbackURL: (process.env.GOOGLE_CALLBACK_URL || '').trim(),
     },
     async (_accessToken, _refreshToken, profile, done) => {
       try {

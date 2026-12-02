@@ -55,26 +55,56 @@ router.post('/logout', logout);
 
 // ─── Google OAuth ─────────────────────────────────────────────────────────────
 
+function isAllowedMobileRedirect(uri: string): boolean {
+  return uri.startsWith('unitrade://') || uri.startsWith('exp://');
+}
+
+function decodeMobileState(state: unknown): string | null {
+  if (typeof state !== 'string' || !state) return null;
+  try {
+    const decoded = Buffer.from(state, 'base64url').toString('utf8');
+    return isAllowedMobileRedirect(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
 // POST /api/auth/google  →  called by frontend @react-oauth/google with { token: googleIdToken }
 router.post('/google', loginWithGoogleToken);
 
-// GET /api/auth/google  →  redirects to Google's consent screen (traditional OAuth)
-router.get(
-  '/google',
+// GET /api/auth/google  →  redirects to Google's consent screen (traditional OAuth & mobile app)
+router.get('/google', (req, res, next) => {
+  const redirectUri = typeof req.query.redirect_uri === 'string' ? req.query.redirect_uri.trim() : '';
+  const state = isAllowedMobileRedirect(redirectUri)
+    ? Buffer.from(redirectUri, 'utf8').toString('base64url')
+    : undefined;
+
   passport.authenticate('google', {
     scope: ['profile', 'email'],
     session: false,
-  })
-);
+    ...(state ? { state } : {}),
+  })(req, res, next);
+});
 
 // GET /api/auth/google/callback  →  Google redirects here after the user consents
-router.get(
-  '/google/callback',
-  passport.authenticate('google', {
-    failureRedirect: `${process.env.CLIENT_URL}/login?error=google_failed`,
-    session: false,
-  }),
-  googleAuthCallback
-);
+router.get('/google/callback', (req, res, next) => {
+  const mobileRedirect = decodeMobileState(req.query.state);
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').trim();
+
+  passport.authenticate('google', { session: false }, (err: any, user: any) => {
+    if (err || !user) {
+      if (mobileRedirect) {
+        const sep = mobileRedirect.includes('?') ? '&' : '?';
+        res.redirect(`${mobileRedirect}${sep}error=google_failed`);
+        return;
+      }
+      res.redirect(`${clientUrl}/login?error=google_failed`);
+      return;
+    }
+
+    req.user = user;
+    googleAuthCallback(req, res);
+  })(req, res, next);
+});
 
 export default router;

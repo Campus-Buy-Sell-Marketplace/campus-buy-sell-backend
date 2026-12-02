@@ -259,12 +259,27 @@ export function logout(_req: Request, res: Response): void {
 }
 
 /**
- * GET /api/auth/google/callback (for traditional OAuth redirect flow)
+ * GET /api/auth/google/callback (for traditional OAuth redirect flow & mobile app)
  */
 export function googleAuthCallback(req: Request, res: Response): void {
   const user = req.user as unknown as User;
   const token = signToken(user);
   setAuthCookie(res, token);
-  const clientUrl = process.env.CLIENT_URL || 'http://localhost:3000';
+
+  const rawState = typeof req.query.state === 'string' ? req.query.state : '';
+  if (rawState) {
+    try {
+      const mobileRedirect = Buffer.from(rawState, 'base64url').toString('utf8');
+      if (mobileRedirect.startsWith('unitrade://') || mobileRedirect.startsWith('exp://')) {
+        const sep = mobileRedirect.includes('?') ? '&' : '?';
+        res.redirect(`${mobileRedirect}${sep}token=${encodeURIComponent(token)}`);
+        return;
+      }
+    } catch {
+      // Ignore malformed state and fall back to web redirect
+    }
+  }
+
+  const clientUrl = (process.env.CLIENT_URL || 'http://localhost:3000').trim();
   res.redirect(`${clientUrl}/home`);
 }
